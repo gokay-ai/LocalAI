@@ -74,3 +74,16 @@ def messages_to_dicts(proto_messages):
                 pass
         result.append(d)
     return result
+
+
+def apply_enable_thinking(metadata, template_kwargs):
+    """Forward enable_thinking true/false from gRPC Metadata into template kwargs.
+
+    Go's options.go emits the standalone string keys ``"true"`` and ``"false"``.
+    Setting the kwarg only when the value is ``"true"`` drops thinking-off, so
+    the chat template's own default (thinking on for Qwen3) wins. Absent or
+    unrecognized values leave the template default alone.
+    """
+    thinking = metadata.get("enable_thinking", "").lower()
+    if thinking in ("true", "false"):
+        template_kwargs["enable_thinking"] = thinking == "true"

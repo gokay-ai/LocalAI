@@ -96,6 +96,59 @@ class TestSglangHelpers(unittest.TestCase):
             servicer._apply_engine_args({}, "[1,2,3]")
         self.assertIn("must be a JSON object", str(ctx.exception))
 
+    def _chat_request(self, enable_thinking=None, prompt=""):
+        import types
+        msg = types.SimpleNamespace(
+            role="user",
+            content="hi",
+            name="",
+            tool_call_id="",
+            reasoning_content="",
+            tool_calls="",
+        )
+        metadata = {}
+        if enable_thinking is not None:
+            metadata["enable_thinking"] = enable_thinking
+        return types.SimpleNamespace(
+            Prompt=prompt,
+            UseTokenizerTemplate=True,
+            Messages=[msg],
+            Tools="",
+            Metadata=metadata,
+        )
+
+    def _capture_tokenizer(self, servicer):
+        captured = {}
+
+        class FakeTok:
+            def apply_chat_template(self, messages, **kwargs):
+                captured.clear()
+                captured.update(kwargs)
+                captured["_messages"] = messages
+                return "RENDERED"
+
+        servicer.tokenizer = FakeTok()
+        return captured
+
+    def test_build_prompt_enable_thinking_false_reaches_template(self):
+        servicer = self._servicer()
+        captured = self._capture_tokenizer(servicer)
+        out = servicer._build_prompt(self._chat_request("false"))
+        self.assertEqual(out, "RENDERED")
+        self.assertIs(captured["enable_thinking"], False)
+
+    def test_build_prompt_enable_thinking_true_reaches_template(self):
+        servicer = self._servicer()
+        captured = self._capture_tokenizer(servicer)
+        servicer._build_prompt(self._chat_request("true"))
+        self.assertIs(captured["enable_thinking"], True)
+
+    def test_build_prompt_omits_enable_thinking_when_unset(self):
+        servicer = self._servicer()
+        captured = self._capture_tokenizer(servicer)
+        servicer._build_prompt(self._chat_request())
+        self.assertNotIn("enable_thinking", captured)
+
 
 if __name__ == "__main__":
     unittest.main()

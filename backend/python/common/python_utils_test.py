@@ -14,7 +14,7 @@ import json
 import types
 import unittest
 
-from python_utils import messages_to_dicts, parse_options
+from python_utils import apply_enable_thinking, messages_to_dicts, parse_options
 
 
 def _msg(**fields):
@@ -116,6 +116,43 @@ class TestMessagesToDicts(unittest.TestCase):
     def test_tool_calls_invalid_json_dropped(self):
         out = messages_to_dicts([_msg(role="assistant", tool_calls="{not json")])
         self.assertNotIn("tool_calls", out[0])
+
+
+class TestApplyEnableThinking(unittest.TestCase):
+    """Metadata coercion for chat-template enable_thinking (issue #11674 finding 1)."""
+
+    def test_true_sets_bool_true(self):
+        request = types.SimpleNamespace(Metadata={"enable_thinking": "true"})
+        kwargs = {}
+        apply_enable_thinking(request.Metadata, kwargs)
+        self.assertIs(kwargs["enable_thinking"], True)
+
+    def test_false_sets_bool_false(self):
+        # The bug: "false" used to take the same path as "key absent".
+        request = types.SimpleNamespace(Metadata={"enable_thinking": "false"})
+        kwargs = {}
+        apply_enable_thinking(request.Metadata, kwargs)
+        self.assertIs(kwargs["enable_thinking"], False)
+
+    def test_case_insensitive(self):
+        kwargs = {}
+        apply_enable_thinking({"enable_thinking": "FALSE"}, kwargs)
+        self.assertIs(kwargs["enable_thinking"], False)
+        kwargs = {}
+        apply_enable_thinking({"enable_thinking": "True"}, kwargs)
+        self.assertIs(kwargs["enable_thinking"], True)
+
+    def test_absent_leaves_template_default(self):
+        request = types.SimpleNamespace(Metadata={})
+        kwargs = {"tokenize": False}
+        apply_enable_thinking(request.Metadata, kwargs)
+        self.assertNotIn("enable_thinking", kwargs)
+
+    def test_empty_or_unrecognized_leaves_template_default(self):
+        for value in ("", "maybe", "1"):
+            kwargs = {}
+            apply_enable_thinking({"enable_thinking": value}, kwargs)
+            self.assertNotIn("enable_thinking", kwargs, msg=repr(value))
 
 
 if __name__ == "__main__":

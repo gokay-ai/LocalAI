@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'common'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'common'))
 from grpc_auth import get_auth_interceptors
 from model_utils import resolve_model_reference
+from python_utils import apply_enable_thinking
 from vllm_utils import apply_options_to_engine_args, normalize_option_key
 
 from vllm.engine.arg_utils import AsyncEngineArgs
@@ -179,6 +180,31 @@ class BackendServicer(backend_pb2_grpc.BackendServicer):
                     d["tool_calls"] = tool_calls
             result.append(d)
         return result
+
+    def _build_prompt(self, request):
+        """Render the chat template when messages are supplied instead of a prompt."""
+        prompt = request.Prompt
+        if prompt or not request.UseTokenizerTemplate or not request.Messages:
+            return prompt
+
+        messages_dicts = self._messages_to_dicts(request.Messages)
+        template_kwargs = {"tokenize": False, "add_generation_prompt": True}
+
+        if request.Tools:
+            try:
+                template_kwargs["tools"] = json.loads(request.Tools)
+            except json.JSONDecodeError:
+                pass
+
+        apply_enable_thinking(request.Metadata, template_kwargs)
+
+        try:
+            return self.tokenizer.apply_chat_template(messages_dicts, **template_kwargs)
+        except TypeError:
+            # Some tokenizers don't support tools/enable_thinking kwargs — retry without them
+            return self.tokenizer.apply_chat_template(
+                messages_dicts, tokenize=False, add_generation_prompt=True
+            )
 
     def Health(self, request, context):
         """
@@ -567,37 +593,13 @@ class BackendServicer(backend_pb2_grpc.BackendServicer):
                 sampling_params.structured_outputs = StructuredOutputsParams(grammar=request.Grammar)
 
         # Extract image paths and process images
-        prompt = request.Prompt
+        prompt = self._build_prompt(request)
 
         image_paths = request.Images
         image_data = [self.load_image(img_path) for img_path in image_paths]
 
         videos_path = request.Videos
         video_data = [self.load_video(video_path) for video_path in videos_path]
-
-        # If tokenizer template is enabled and messages are provided instead of prompt, apply the tokenizer template
-        if not request.Prompt and request.UseTokenizerTemplate and request.Messages:
-            messages_dicts = self._messages_to_dicts(request.Messages)
-            template_kwargs = {"tokenize": False, "add_generation_prompt": True}
-
-            # Pass tools for tool calling
-            if request.Tools:
-                try:
-                    template_kwargs["tools"] = json.loads(request.Tools)
-                except json.JSONDecodeError:
-                    pass
-
-            # Enable thinking mode if requested
-            if request.Metadata.get("enable_thinking", "").lower() == "true":
-                template_kwargs["enable_thinking"] = True
-
-            try:
-                prompt = self.tokenizer.apply_chat_template(messages_dicts, **template_kwargs)
-            except TypeError:
-                # Some tokenizers don't support tools/enable_thinking kwargs — retry without them
-                prompt = self.tokenizer.apply_chat_template(
-                    messages_dicts, tokenize=False, add_generation_prompt=True
-                )
 
         # Generate text using the LLM engine
         request_id = random_uuid()

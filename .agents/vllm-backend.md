@@ -65,7 +65,7 @@ Same story for `reasoning_content` — emit it on `ChatDelta.reasoning_content`,
 - `tool_calls` JSON-string field → parsed Python list for `role="assistant"`
 - `reasoning_content` for thinking models
 
-Pass `tools=json.loads(request.Tools)` and (when `request.Metadata.get("enable_thinking") == "true"`) `enable_thinking=True` to `apply_chat_template`. Wrap in `try/except TypeError` because not every tokenizer template accepts those kwargs.
+Pass `tools=json.loads(request.Tools)` and, when Metadata `enable_thinking` is `"true"` or `"false"`, `enable_thinking=<bool>` to `apply_chat_template`. Absent or unrecognized values leave the template default alone. Wrap in `try/except TypeError` because not every tokenizer template accepts those kwargs.
 
 ## CPU support and the SIMD/library minefield
 

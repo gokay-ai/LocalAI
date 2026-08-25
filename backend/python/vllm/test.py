@@ -536,3 +536,59 @@ class TestStreamingToolParser(unittest.TestCase):
             intermediate, ["Hello ", "world", "!"],
             f"plain streaming changed; got {intermediate!r}",
         )
+
+
+class TestEnableThinkingTemplateKwargs(unittest.TestCase):
+    """Server-less tests for enable_thinking metadata coercion (#11674 finding 1).
+
+    Instantiates BackendServicer and mocks the tokenizer so this does not
+    need a GPU, a model, or a running gRPC server.
+    """
+
+    def _servicer_with_capturing_tokenizer(self):
+        import sys, os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from backend import BackendServicer
+        captured = {}
+
+        class FakeTok:
+            def apply_chat_template(self, messages, **kwargs):
+                captured.clear()
+                captured.update(kwargs)
+                return "RENDERED"
+
+        servicer = BackendServicer()
+        servicer.tokenizer = FakeTok()
+        return servicer, captured
+
+    def _chat_request(self, enable_thinking=None, prompt=""):
+        from types import SimpleNamespace
+        metadata = {}
+        if enable_thinking is not None:
+            metadata["enable_thinking"] = enable_thinking
+        return SimpleNamespace(
+            Prompt=prompt,
+            UseTokenizerTemplate=True,
+            Messages=[SimpleNamespace(
+                role="user", content="hi", name="", tool_call_id="",
+                reasoning_content="", tool_calls="",
+            )],
+            Tools="",
+            Metadata=metadata,
+        )
+
+    def test_enable_thinking_false_reaches_template(self):
+        servicer, captured = self._servicer_with_capturing_tokenizer()
+        out = servicer._build_prompt(self._chat_request("false"))
+        self.assertEqual(out, "RENDERED")
+        self.assertIs(captured["enable_thinking"], False)
+
+    def test_enable_thinking_true_reaches_template(self):
+        servicer, captured = self._servicer_with_capturing_tokenizer()
+        servicer._build_prompt(self._chat_request("true"))
+        self.assertIs(captured["enable_thinking"], True)
+
+    def test_enable_thinking_omitted_when_unset(self):
+        servicer, captured = self._servicer_with_capturing_tokenizer()
+        servicer._build_prompt(self._chat_request())
+        self.assertNotIn("enable_thinking", captured)

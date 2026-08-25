@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'common'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'common'))
 from grpc_auth import get_auth_interceptors
 from model_utils import resolve_model_reference
+from python_utils import apply_enable_thinking
 
 # sglang imports. Engine is the stable public entry point; parser modules
 # are wrapped in try/except so older / leaner installs that omit them
@@ -363,8 +364,7 @@ class BackendServicer(backend_pb2_grpc.BackendServicer):
                 template_kwargs["tools"] = json.loads(request.Tools)
             except json.JSONDecodeError:
                 pass
-        if request.Metadata.get("enable_thinking", "").lower() == "true":
-            template_kwargs["enable_thinking"] = True
+        apply_enable_thinking(request.Metadata, template_kwargs)
 
         try:
             return self.tokenizer.apply_chat_template(messages_dicts, **template_kwargs)
